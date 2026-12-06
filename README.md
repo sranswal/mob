@@ -1,50 +1,95 @@
+<div align="center">
+
+<img src="public/favicon.svg" alt="MOB" width="64" height="64" />
+
 # MOB
 
-One room. Everyone against everyone. A mobile-first multiplayer arena built with React, Vite, Canvas, Node.js, and Socket.IO.
+**One room. Everyone against everyone.**  
+A mobile-first, real-time multiplayer arcade arena built with React, Vite, HTML5 Canvas, Node.js, and Socket.IO.
 
-## Run locally
+[![Live Demo](https://img.shields.io/badge/Live-mob--zone.vercel.app-ff4d4d?style=flat-square)](https://mob-zone.vercel.app)
+[![Node.js](https://img.shields.io/badge/Node.js-22.12%2B-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
+[![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8-010101?style=flat-square&logo=socket.io&logoColor=white)](https://socket.io)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
-Requires Node.js 22.12+ (Node 24 recommended).
+</div>
+
+---
+
+## Overview
+
+MOB drops up to **50 players** into a single continuous arena with no teams and no accounts. Collect coins, upgrade speed, health, and damage, and knock out rivals to steal 40% of their balance.
+
+- **Controls:** `WASD` / Arrow keys to move, `Space` (tap or hold) to attack in a 92-unit radius. Touchscreens get an on-screen joystick and attack button.
+- **Economy:** Each coin grants `2` coins. Knockouts transfer `40%` of the victim's coins.
+- **Upgrades:** Up to 5 levels each for Speed, Health, and Damage (`cost = basePrice × nextLevel`).
+- **Session:** Temporary nicknames (up to 16 chars) with server-generated UUIDs. Leaving, disconnecting, or 15 minutes of inactivity removes the player.
+
+---
+
+## Architecture & Real-Time Flow
+
+The server is authoritative: clients only send movement direction and attack intent, while the server simulates physics, collisions, combat, and economy at **30 Hz** and broadcasts world snapshots at **15 Hz**.
+
+```mermaid
+flowchart LR
+    C["Client (React + Canvas)<br/>mob-zone.vercel.app"] -->|"join / input (dir, attack) / upgrade"| S["Authoritative Server (Node.js + Socket.IO)<br/>30 Hz Simulation · 15 Hz Snapshot"]
+    S -->|"world state · leaderboard · events"| C
+    C -->|"Canvas interpolation"| R["60 FPS Render"]
+```
+
+### Combat & Respawn Loop
+
+```mermaid
+stateDiagram-v2
+    [*] --> Spawned: Join with nickname (3s Spawn Shield)
+    Spawned --> Active: Shield expires or player attacks
+    Active --> Active: Collect coins / Buy upgrades
+    Active --> KnockedOut: HP reaches 0 (40% coins stolen)
+    KnockedOut --> Spawned: Respawn after 3s (keep upgrades + 60% coins)
+```
+
+---
+
+## Run Locally
+
+Requires **Node.js 22.12+** (Node 24 recommended).
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173 in multiple tabs to play together. Vite proxies Socket.IO to port 3107. `npm test` checks gameplay rules and real multiplayer connections. `npm run build` creates the frontend in `dist`.
+Open `http://localhost:5173` in multiple tabs to play together. Vite proxies Socket.IO to port `3107`.
 
-For phones on the same Wi-Fi, open the dev machine's LAN address on port 5173 and include that exact origin in `CLIENT_ORIGIN` before starting the server. Allow ports 5173 and 3107 through your local firewall if needed.
+- `npm test` — runs gameplay rule and 50-client multiplayer integration tests.
+- `npm run build` — builds the production frontend into `dist/`.
 
-## Play
+> For phones on the same Wi-Fi, open your machine's LAN IP on port `5173` and add that exact origin to `CLIENT_ORIGIN` before starting the server.
 
-- WASD / arrow keys to move; hold Space to attack in a 92-unit radius. Touch devices use the joystick and attack button.
-- Walking over a coin collects 2 coins. Knockouts transfer 40% of the victim's balance.
-- Buy up to five levels of speed, health, and damage. Each level costs the base price times the new level number.
-- Respawn after 3 seconds, keeping upgrades and remaining coins. Spawn protection lasts 3 seconds and ends on attack.
-- Up to 50 players in a single continuous arena. The leaderboard ranks current players by coins, then knockouts.
-- Nicknames are temporary (16 characters); IDs are server-generated UUIDs. Leaving or disconnecting deletes the identity. Reconnecting requires joining again. Fifteen minutes without gameplay input removes a player.
+---
 
-## Deploy: Render backend + Vercel frontend
+## Deploy: Render Backend + Vercel Frontend
 
-1. Push this repository to GitHub. Create a **Web Service** on [Render](https://render.com) connected to the repo:
+1. **Backend (Render):** Create a Web Service connected to this repo:
    - **Build Command:** `npm install && npm run build`
    - **Start Command:** `npm start`
    - **Health Check Path:** `/health`
-2. Import the repository into [Vercel](https://vercel.com) as a Vite project. Set `VITE_SERVER_URL` to your Render HTTPS URL, then deploy. `vercel.json` configures the build and output directory.
-3. Set Render's `CLIENT_ORIGIN` environment variable to your exact Vercel frontend origin (no trailing slash). Multiple allowed origins can be comma-separated. Redeploy the backend.
-4. Open the frontend in two browsers. Join with distinct nicknames and verify both appear, movement is shared, and disconnecting removes a player.
+2. **Frontend (Vercel):** Import the repo as a Vite project (`vercel.json` is pre-configured). Set `VITE_SERVER_URL` to your Render HTTPS URL and deploy.
+3. **CORS:** Set Render's `CLIENT_ORIGIN` environment variable to `https://mob-zone.vercel.app` (no trailing slash). Multiple origins can be comma-separated.
 
-> **Note:** On Render's free tier, the backend spins down after 15 minutes of inactivity. While it wakes up, the Vercel frontend displays a friendly wake-up message until the connection is ready.
+> On Render's free tier, the backend sleeps after 15 minutes of inactivity. While it wakes up, the frontend displays a wake-up notice until the Socket.IO connection is ready.
 
-Vite variables are embedded at build time. Set backend variables in Render; the server does not automatically load `.env` files. `PORT` is supplied by Render; locally it defaults to `3107`. `.env.example` documents the available variables.
+---
 
-## Architecture and boundaries
+## Technical Boundaries
 
-The server simulates at 30 Hz and broadcasts snapshots at 15 Hz. Clients submit only direction and attack intent; position, collision, cooldowns, health, purchases, and coins are authoritative. Canvas interpolates positions between snapshots. Combat cannot cross walls. Basic per-socket rate limits and a 4 KB message limit constrain input spam.
+- **Single backend instance:** World state lives in memory and resets on restart.
+- **Rate & payload limits:** Per-socket rate limiting and a 4 KB message cap prevent input spam.
+- **Zero persistence:** No database, analytics, or user accounts.
 
-Run **one backend instance**: state is intentionally in memory and resets on restart. Multiple replicas would create separate worlds. Horizontal scaling requires shared coordination and a deliberate room architecture. Idle spectators may view the world without taking a player slot. This is a playable MVP; 50-client functionality is tested, but production latency and load across regions require measurement after hosting.
-
-No accounts, persistent profiles, analytics, or database. Google Fonts enhances the typography, with local font fallbacks. A production server is not provisioned by this repository.
+---
 
 ## License
 
